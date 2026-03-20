@@ -100,6 +100,7 @@ async def get_family_status(family_id: int, db: Session = Depends(get_db)):
             joined_at=fm.joined_at,
             current_status=log.status if log else UserStatus.NO_RESPONSE.value,
             status_timestamp=log.timestamp if log else None,
+            location=log.location if log else None,
         ))
 
     last_updated = max((log.timestamp for log in latest_logs), default=datetime.now(timezone.utc))

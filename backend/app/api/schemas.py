@@ -35,6 +35,7 @@ class UserResponse(BaseModel):
     id: int
     name: str
     phone: str
+    avatar_url: Optional[str] = None
     created_at: datetime
 
     class Config:
@@ -82,6 +83,7 @@ class FamilyMemberResponse(BaseModel):
     joined_at: datetime
     current_status: Optional[str] = None
     status_timestamp: Optional[datetime] = None
+    location: Optional[str] = None
 
 
 class FamilyResponse(BaseModel):
@@ -206,6 +208,68 @@ class PanicResponse(BaseModel):
     message: str
     notifications_sent: int
     family_notified: List[int]  # List of family member IDs notified
+
+
+# ============== Auth Schemas ==============
+
+# ============== Check-in Event Schemas ==============
+
+class CheckInStatusEnum(str, Enum):
+    PRESENT = "PRESENT"
+    ABSENT = "ABSENT"
+    LATE = "LATE"
+
+
+class EventCreate(BaseModel):
+    """Schema for creating a check-in event."""
+    title: str = Field(..., min_length=1, max_length=200)
+    description: Optional[str] = Field(None, max_length=1000)
+    starts_at: Optional[datetime] = None
+    ends_at: Optional[datetime] = None
+
+
+class CheckInRequest(BaseModel):
+    """Schema for a member checking in to an event."""
+    status: CheckInStatusEnum = CheckInStatusEnum.PRESENT
+    notes: Optional[str] = Field(None, max_length=500)
+
+
+class CheckInResponseSchema(BaseModel):
+    """Schema for a single member's check-in response."""
+    user_id: int
+    user_name: str
+    status: str
+    notes: Optional[str]
+    timestamp: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class EventResponse(BaseModel):
+    """Schema for a check-in event."""
+    id: int
+    family_id: int
+    title: str
+    description: Optional[str]
+    starts_at: Optional[datetime]
+    ends_at: Optional[datetime]
+    active: bool
+    created_at: datetime
+    created_by_name: Optional[str]
+    responses: List[CheckInResponseSchema] = []
+    total_members: int = 0
+    checked_in_count: int = 0
+    completion_percent: int = 0
+
+    class Config:
+        from_attributes = True
+
+
+class EventListResponse(BaseModel):
+    """Schema for list of events."""
+    events: List[EventResponse]
+    total: int
 
 
 # ============== Auth Schemas ==============

@@ -14,6 +14,7 @@ import AlertScreen from '../screens/AlertScreen';
 import FamilyDashboardScreen from '../screens/FamilyDashboardScreen';
 import PanicButtonScreen from '../screens/PanicButtonScreen';
 import OnboardingScreen from '../screens/OnboardingScreen';
+import EventsScreen from '../screens/EventsScreen';
 import { isOnboardingComplete, getUserId } from '../services/storageService';
 
 export type RootStackParamList = {
@@ -27,6 +28,7 @@ export type MainTabParamList = {
   Family: undefined;
   Panic: undefined;
   Alerts: undefined;
+  Events: undefined;
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -38,6 +40,7 @@ function TabIcon({ label, focused }: { label: string; focused: boolean }) {
     Family: '👨‍👩‍👧‍👦',
     Panic: '🆘',
     Alerts: '🔔',
+    Events: '📋',
   };
 
   return (
@@ -67,6 +70,7 @@ function MainTabs() {
         options={{ title: 'Panic', tabBarStyle: { backgroundColor: '#fef2f2' } }}
       />
       <Tab.Screen name="Alerts" component={AlertScreen} options={{ title: 'Alerts' }} />
+      <Tab.Screen name="Events" component={EventsScreen} options={{ title: 'Events' }} />
     </Tab.Navigator>
   );
 }

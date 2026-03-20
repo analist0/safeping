@@ -239,6 +239,33 @@ async def deactivate_alert(alert_id: int, db: Session = Depends(get_db)):
     return {"success": True, "message": "Alert deactivated"}
 
 
+@router.get("/areas")
+async def get_active_alert_areas(db: Session = Depends(get_db)):
+    """
+    Return list of all currently alerted areas/cities.
+
+    Parses the comma-separated location field from active alerts
+    and returns a deduplicated set of city names.
+
+    Returns:
+        dict: areas list, count, and has_alerts boolean
+    """
+    active_alerts = db.query(Alert).filter(Alert.active == True).all()
+    areas = set()
+    for alert in active_alerts:
+        if alert.location:
+            for city in alert.location.split(","):
+                stripped = city.strip()
+                if stripped:
+                    areas.add(stripped)
+    sorted_areas = sorted(areas)
+    return {
+        "areas": sorted_areas,
+        "count": len(sorted_areas),
+        "has_alerts": len(sorted_areas) > 0,
+    }
+
+
 @router.get("/active/count")
 async def get_active_alert_count(db: Session = Depends(get_db)):
     """

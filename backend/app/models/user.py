@@ -3,7 +3,7 @@ User model for SafePing.
 Represents a registered user in the system.
 """
 
-from sqlalchemy import Column, Integer, String, DateTime
+from sqlalchemy import Column, Integer, String, Text, DateTime
 from sqlalchemy.orm import relationship
 from datetime import datetime
 from ..database import Base
@@ -12,12 +12,13 @@ from ..database import Base
 class User(Base):
     """
     User model storing information about registered users.
-    
+
     Attributes:
         id: Primary key
         name: User's display name
         phone: User's phone number (unique identifier)
         device_token: FCM device token for push notifications
+        avatar_url: Base64 data URL for user's profile picture
         created_at: Timestamp of user registration
     """
     __tablename__ = "users"
@@ -26,6 +27,7 @@ class User(Base):
     name = Column(String(100), nullable=False)
     phone = Column(String(20), unique=True, index=True, nullable=False)
     device_token = Column(String(500), nullable=True)  # FCM token
+    avatar_url = Column(Text, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
 
     # Relationships

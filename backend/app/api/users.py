@@ -3,13 +3,15 @@ User API endpoints for SafePing.
 Handles user registration and management.
 """
 
-from fastapi import APIRouter, Depends, HTTPException, status
+import base64
+from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File
 from sqlalchemy.orm import Session
 from typing import List
 
 from ..database import get_db
 from ..models.user import User
 from .schemas import UserCreate, UserResponse, UserRegisterResponse
+from .dependencies import get_current_user
 
 router = APIRouter(prefix="/users", tags=["users"])
 
@@ -57,10 +59,46 @@ async def register_user(user_data: UserCreate, db: Session = Depends(get_db)):
             id=new_user.id,
             name=new_user.name,
             phone=new_user.phone,
+            avatar_url=new_user.avatar_url,
             created_at=new_user.created_at
         ),
         message="User registered successfully"
     )
+
+
+@router.get("/me")
+async def get_me(current_user: User = Depends(get_current_user)):
+    """Get the currently authenticated user's profile."""
+    return {
+        "id": current_user.id,
+        "name": current_user.name,
+        "phone": current_user.phone,
+        "avatar_url": current_user.avatar_url,
+        "created_at": current_user.created_at,
+    }
+
+
+@router.post("/me/avatar")
+async def upload_avatar(
+    file: UploadFile = File(...),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Upload a profile picture. Stores as base64 data URL."""
+    content = await file.read()
+    if len(content) > 2 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="Image too large (max 2MB)")
+    mime = file.content_type or "image/jpeg"
+    data_url = f"data:{mime};base64,{base64.b64encode(content).decode()}"
+    current_user.avatar_url = data_url
+    db.commit()
+    return {"success": True, "avatar_url": data_url}
+
+
+@router.get("/me/avatar")
+async def get_avatar(current_user: User = Depends(get_current_user)):
+    """Get the currently authenticated user's avatar URL."""
+    return {"avatar_url": current_user.avatar_url}
 
 
 @router.get("/{user_id}", response_model=UserResponse)
@@ -89,6 +127,7 @@ async def get_user(user_id: int, db: Session = Depends(get_db)):
         id=user.id,
         name=user.name,
         phone=user.phone,
+        avatar_url=user.avatar_url,
         created_at=user.created_at
     )
 

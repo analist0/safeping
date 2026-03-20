@@ -245,4 +245,88 @@ export const alertAPI = {
   },
 };
 
+// ============== Check-in Event Types ==============
+
+export type CheckInStatus = 'PRESENT' | 'ABSENT' | 'LATE';
+
+export interface CheckInResponse {
+  user_id: number;
+  user_name: string;
+  status: CheckInStatus;
+  notes?: string;
+  timestamp: string;
+}
+
+export interface Event {
+  id: number;
+  family_id: number;
+  title: string;
+  description?: string;
+  starts_at?: string;
+  ends_at?: string;
+  active: boolean;
+  created_at: string;
+  created_by_name?: string;
+  responses: CheckInResponse[];
+  total_members: number;
+  checked_in_count: number;
+  completion_percent: number;
+}
+
+export interface EventCreateRequest {
+  title: string;
+  description?: string;
+  starts_at?: string;
+  ends_at?: string;
+}
+
+export interface CheckInRequest {
+  status: CheckInStatus;
+  notes?: string;
+}
+
+// ============== Events Endpoints ==============
+
+export const eventsAPI = {
+  /**
+   * Create a new check-in event for the user's family — JWT required.
+   */
+  create: async (data: EventCreateRequest): Promise<Event> => {
+    const response = await api.post('/events/create', data);
+    return response.data;
+  },
+
+  /**
+   * List all events for a family (active only by default).
+   */
+  listForFamily: async (familyId: number, activeOnly = true): Promise<{ events: Event[]; total: number }> => {
+    const response = await api.get(`/events/family/${familyId}?active_only=${activeOnly}`);
+    return response.data;
+  },
+
+  /**
+   * Get a single event with all check-in responses.
+   */
+  getEvent: async (eventId: number): Promise<Event> => {
+    const response = await api.get(`/events/${eventId}`);
+    return response.data;
+  },
+
+  /**
+   * Check in to an event — JWT required.
+   */
+  checkIn: async (eventId: number, data: CheckInRequest): Promise<Event> => {
+    const response = await api.post(`/events/${eventId}/checkin`, data);
+    return response.data;
+  },
+
+  /**
+   * Close an event (creator or admin only) — JWT required.
+   */
+  close: async (eventId: number): Promise<{ success: boolean; message: string }> => {
+    const response = await api.post(`/events/${eventId}/close`);
+    return response.data;
+  },
+};
+
 export default api;

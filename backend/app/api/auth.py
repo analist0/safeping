@@ -59,6 +59,7 @@ async def login(login_data: LoginRequest, db: Session = Depends(get_db)):
             id=user.id,
             name=user.name,
             phone=user.phone,
+            avatar_url=user.avatar_url,
             created_at=user.created_at,
         ),
         message="Login successful",

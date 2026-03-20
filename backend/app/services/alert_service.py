@@ -38,70 +38,124 @@ class AlertService:
 
     async def fetch_alerts(self) -> List[Dict[str, Any]]:
         """
-        Fetch current alerts from the external API.
-        
+        Fetch current alerts from the Pikud HaOref API.
+
+        The API returns either:
+        - Empty string "" when no active alerts
+        - JSON object: {"id":"133413","cat":"1","title":"...","data":["city1","city2"],"desc":"..."}
+
         Returns:
-            List[Dict]: List of alert dictionaries
+            List[Dict]: List of normalized alert dictionaries
         """
         try:
+            headers = {
+                "Referer": "https://www.oref.org.il/",
+                "X-Requested-With": "XMLHttpRequest",
+                "User-Agent": "Mozilla/5.0",
+                "Accept": "application/json",
+            }
             async with httpx.AsyncClient(timeout=10.0) as client:
-                response = await client.get(self.api_url)
+                response = await client.get(self.api_url, headers=headers)
                 response.raise_for_status()
-                data = response.json()
-                
+
                 self._last_poll_time = datetime.utcnow()
-                logger.info(f"Fetched {len(data)} alerts from {self.api_url}")
-                
-                return self._normalize_alerts(data)
+
+                # Pikud HaOref returns empty string "" when no alerts
+                raw_text = response.text.strip()
+                if not raw_text or raw_text == '""' or raw_text == "''":
+                    logger.debug("No active alerts from Pikud HaOref")
+                    return []
+
+                # Strip BOM if present
+                if raw_text.startswith('\ufeff'):
+                    raw_text = raw_text[1:]
+
+                try:
+                    data = response.json()
+                except Exception:
+                    # Sometimes response is not valid JSON (e.g., empty/corrupt)
+                    logger.debug(f"Non-JSON response from Pikud HaOref: {raw_text[:100]}")
+                    return []
+
+                return self._normalize_oref_alert(data)
+
         except httpx.HTTPError as e:
-            logger.error(f"Alert API HTTP error: {e}")
+            logger.error(f"Pikud HaOref API HTTP error: {e}")
             return []
         except Exception as e:
-            logger.error(f"Alert API error: {e}")
+            logger.error(f"Pikud HaOref API error: {e}")
             return []
 
-    def _normalize_alerts(self, data: Any) -> List[Dict[str, Any]]:
+    def _normalize_oref_alert(self, data: Any) -> List[Dict[str, Any]]:
         """
-        Normalize alert data from various API formats.
-        
+        Normalize Pikud HaOref alert format.
+
+        Pikud HaOref format:
+        {"id":"133413","cat":"1","title":"ירי רקטות וטילים","data":["תל אביב","רמת גן"],"desc":"היכנסו למרחב המוגן"}
+
         Args:
-            data: Raw alert data from API
-            
+            data: Raw alert data from Pikud HaOref API
+
         Returns:
             List[Dict]: Normalized alert dictionaries
         """
-        alerts = []
-        
-        # Handle different API response formats
-        if isinstance(data, list):
-            raw_alerts = data
-        elif isinstance(data, dict):
-            # Try common response structures
-            raw_alerts = data.get("alerts", data.get("data", [data]))
-            if not isinstance(raw_alerts, list):
-                raw_alerts = [raw_alerts]
+        if not data:
+            return []
+
+        # Handle single alert object or list of alerts
+        if isinstance(data, dict):
+            alerts_list = [data]
+        elif isinstance(data, list):
+            alerts_list = data
         else:
             return []
 
-        for raw_alert in raw_alerts:
-            normalized = self._normalize_single_alert(raw_alert)
-            if normalized:
-                alerts.append(normalized)
+        results = []
+        for alert_obj in alerts_list:
+            try:
+                external_id = str(alert_obj.get("id", ""))
+                cat = str(alert_obj.get("cat", ""))
+                title = alert_obj.get("title", "התראה")
+                desc = alert_obj.get("desc", "")
+                cities = alert_obj.get("data", [])
 
-        return alerts
+                if not external_id:
+                    continue
+
+                # Join all cities as comma-separated location string
+                location = ", ".join(cities) if isinstance(cities, list) else str(cities)
+
+                # Severity: cat=1 is missiles (critical), others are high
+                severity = "critical" if cat == "1" else "high"
+
+                now = datetime.utcnow()
+                results.append({
+                    "location": location or "Unknown",
+                    "latitude": None,
+                    "longitude": None,
+                    "title": title,
+                    "description": desc,
+                    "severity": severity,
+                    "external_id": external_id,
+                    "source": "pikud_haoref",
+                    "timestamp": now,
+                    "expires_at": now + timedelta(minutes=10),
+                })
+            except Exception as e:
+                logger.error(f"Error normalizing Pikud HaOref alert: {e}")
+                continue
+
+        if results:
+            logger.info(f"Parsed {len(results)} alert(s) from Pikud HaOref")
+        return results
+
+    def _normalize_alerts(self, data: Any) -> List[Dict[str, Any]]:
+        """Legacy normalize method - delegates to Pikud HaOref parser."""
+        return self._normalize_oref_alert(data)
 
     def _normalize_single_alert(self, raw_alert: Dict) -> Optional[Dict[str, Any]]:
-        """
-        Normalize a single alert from various API formats.
-        
-        Args:
-            raw_alert: Raw alert dictionary
-            
-        Returns:
-            Dict or None: Normalized alert or None if invalid
-        """
+        """Legacy single alert normalizer - kept for backward compatibility."""
         try:
-            # Extract common fields with fallbacks for different API formats
             return {
                 "location": raw_alert.get("location", raw_alert.get("city", raw_alert.get("area", "Unknown"))),
                 "latitude": raw_alert.get("lat", raw_alert.get("latitude")),
