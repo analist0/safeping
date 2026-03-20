@@ -22,6 +22,8 @@ export interface FamilyMember {
   current_status?: string;
   status_timestamp?: string;
   location?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
 }
 
 export interface Family {
@@ -124,8 +126,8 @@ class ApiClient {
     return response.data;
   }
 
-  async updateStatus(status: 'SAFE' | 'NEED_HELP', location?: string, notes?: string): Promise<{ success: boolean; status_log?: StatusLog; message?: string }> {
-    const response = await this.client.post('/status/update', { status, location, notes });
+  async updateStatus(status: 'SAFE' | 'NEED_HELP', location?: string, notes?: string, latitude?: number, longitude?: number): Promise<{ success: boolean; status_log?: StatusLog; message?: string }> {
+    const response = await this.client.post('/status/update', { status, location, notes, latitude, longitude });
     return response.data;
   }
 

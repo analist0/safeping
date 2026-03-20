@@ -84,6 +84,8 @@ class FamilyMemberResponse(BaseModel):
     current_status: Optional[str] = None
     status_timestamp: Optional[datetime] = None
     location: Optional[str] = None
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
 
 
 class FamilyResponse(BaseModel):
