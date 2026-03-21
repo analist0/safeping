@@ -2,6 +2,7 @@ import React from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { ToastProvider } from './components';
+import { AlertBar } from './components/AlertBar';
 import { LoginScreen } from './screens/LoginScreen';
 import { RegisterScreen } from './screens/RegisterScreen';
 import { DashboardScreen } from './screens/DashboardScreen';
@@ -68,6 +69,7 @@ function App() {
     <ErrorBoundary>
     <Router>
       <ToastProvider />
+      <AlertBar />
       <AuthProvider>
         <Routes>
           <Route path="/login" element={<LoginScreen />} />

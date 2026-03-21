@@ -14,6 +14,7 @@ from ..models.family import Family, FamilyMember
 from ..models.user import User
 from ..services.alert_service import AlertService, MockAlertService
 from ..services.notification_service import NotificationService
+from ..services.supabase_realtime import broadcast
 
 logger = logging.getLogger(__name__)
 
@@ -128,11 +129,21 @@ class AlertWorker:
             db.refresh(new_alert)
             
             logger.info(f"New alert stored: {new_alert.id} - {new_alert.location}")
-            
+
+            # Broadcast to Supabase Realtime (instant frontend delivery)
+            await broadcast("alerts", "new_alert", {
+                "id": new_alert.id,
+                "location": new_alert.location,
+                "title": new_alert.title,
+                "severity": new_alert.severity,
+                "active": True,
+                "timestamp": new_alert.timestamp.isoformat(),
+            })
+
             # Mark as processed
             if external_id:
                 self._processed_alert_ids.add(external_id)
-            
+
             # Send emergency notifications
             await self._send_alert_notifications(db, new_alert)
             

@@ -90,13 +90,6 @@ async def create_family(
     The authenticated user becomes admin.
     Returns family with invite_code for sharing.
     """
-    existing = db.query(Family).filter(Family.family_name == family_data.family_name).first()
-    if existing:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Family with this name already exists",
-        )
-
     invite_code = _unique_invite_code(db)
     new_family = Family(family_name=family_data.family_name, invite_code=invite_code)
     db.add(new_family)

@@ -38,6 +38,10 @@ class Settings:
     ALERT_POLL_INTERVAL: int = int(os.getenv("ALERT_POLL_INTERVAL", "30"))
     USE_MOCK_ALERTS: bool = os.getenv("USE_MOCK_ALERTS", "true").lower() == "true"
     
+    # Supabase Realtime
+    SUPABASE_URL: str = os.getenv("SUPABASE_URL", "https://nveqdvgykitrtzlkaqat.supabase.co")
+    SUPABASE_SERVICE_KEY: str = os.getenv("SUPABASE_SERVICE_KEY", "")
+
     # Server
     HOST: str = os.getenv("HOST", "0.0.0.0")
     PORT: int = int(os.getenv("PORT", "8000"))

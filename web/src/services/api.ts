@@ -126,7 +126,7 @@ class ApiClient {
     return response.data;
   }
 
-  async updateStatus(status: 'SAFE' | 'NEED_HELP', location?: string, notes?: string, latitude?: number, longitude?: number): Promise<{ success: boolean; status_log?: StatusLog; message?: string }> {
+  async updateStatus(status: string, location?: string, notes?: string, latitude?: number, longitude?: number): Promise<{ success: boolean; status_log?: StatusLog; message?: string }> {
     const response = await this.client.post('/status/update', { status, location, notes, latitude, longitude });
     return response.data;
   }
@@ -159,7 +159,14 @@ class ApiClient {
         { headers: { 'User-Agent': 'SafePing/1.0' } }
       );
       const d = response.data;
-      return d.address?.city || d.address?.town || d.address?.village || d.address?.suburb || d.address?.county || null;
+      const addr = d.address || {};
+      const road = addr.road || addr.pedestrian || addr.footway || addr.path;
+      const num = addr.house_number;
+      const city = addr.city || addr.town || addr.village || addr.suburb || addr.county;
+      if (road && num && city) return `${road} ${num}, ${city}`;
+      if (road && city) return `${road}, ${city}`;
+      if (road) return road;
+      return city || null;
     } catch {
       return null;
     }

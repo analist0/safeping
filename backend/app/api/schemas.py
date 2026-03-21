@@ -13,6 +13,10 @@ class UserStatusEnum(str, Enum):
     SAFE = "SAFE"
     NEED_HELP = "NEED_HELP"
     NO_RESPONSE = "NO_RESPONSE"
+    HEADING_TO_SHELTER = "HEADING_TO_SHELTER"
+    IN_SHELTER = "IN_SHELTER"
+    IN_MAMAD = "IN_MAMAD"
+    PANIC = "PANIC"
 
 
 class FamilyRoleEnum(str, Enum):

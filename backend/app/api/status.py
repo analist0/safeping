@@ -4,7 +4,7 @@ Handles user safety status updates and family status dashboard.
 JWT-protected: user identity comes from token, not request body.
 """
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status, Body
 from sqlalchemy.orm import Session
 from typing import Optional
 from datetime import datetime, timezone
@@ -15,6 +15,7 @@ from ..models.user import User
 from ..models.family import Family, FamilyMember
 from ..models.status_log import StatusLog, UserStatus
 from ..services.notification_service import NotificationService
+from ..services.supabase_realtime import broadcast
 from .schemas import (
     StatusUpdate, StatusLogResponse, StatusUpdateResponse,
     FamilyStatusResponse, FamilyMemberResponse, PanicRequest, PanicResponse
@@ -46,6 +47,21 @@ async def update_status(
     db.add(new_status)
     db.commit()
     db.refresh(new_status)
+
+    # Broadcast to all family channels so the dashboard updates instantly
+    family_memberships = db.query(FamilyMember).filter(
+        FamilyMember.user_id == current_user.id
+    ).all()
+    for fm in family_memberships:
+        await broadcast(f"family-{fm.family_id}", "status_update", {
+            "user_id": current_user.id,
+            "user_name": current_user.name,
+            "status": new_status.status,
+            "location": new_status.location,
+            "latitude": new_status.latitude,
+            "longitude": new_status.longitude,
+            "timestamp": new_status.timestamp.isoformat(),
+        })
 
     return StatusUpdateResponse(
         success=True,
@@ -117,7 +133,7 @@ async def get_family_status(family_id: int, db: Session = Depends(get_db)):
 
 @router.post("/panic", response_model=PanicResponse)
 async def trigger_panic(
-    panic_data: PanicRequest,
+    panic_data: PanicRequest = Body(default=PanicRequest()),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -128,7 +144,7 @@ async def trigger_panic(
     # Server-side cooldown: block repeated panic within 60 seconds
     last_panic = (
         db.query(StatusLog)
-        .filter(StatusLog.user_id == current_user.id, StatusLog.status == UserStatus.NEED_HELP.value)
+        .filter(StatusLog.user_id == current_user.id, StatusLog.status == "PANIC")
         .order_by(desc(StatusLog.timestamp))
         .first()
     )
@@ -142,7 +158,7 @@ async def trigger_panic(
 
     panic_status = StatusLog(
         user_id=current_user.id,
-        status=UserStatus.NEED_HELP.value,
+        status="PANIC",
         location=panic_data.location,
         latitude=panic_data.latitude,
         longitude=panic_data.longitude,
@@ -189,6 +205,18 @@ async def trigger_panic(
             notifications_sent = result.get("sent_count", 0)
 
     db.commit()
+
+    # Broadcast PANIC to all family channels
+    for fm in family_members:
+        await broadcast(f"family-{fm.family_id}", "status_update", {
+            "user_id": current_user.id,
+            "user_name": current_user.name,
+            "status": "PANIC",
+            "location": panic_data.location,
+            "latitude": panic_data.latitude,
+            "longitude": panic_data.longitude,
+            "timestamp": panic_status.timestamp.isoformat(),
+        })
 
     return PanicResponse(
         success=True,

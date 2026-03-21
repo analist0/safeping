@@ -174,6 +174,21 @@ async def get_alerts(
     )
 
 
+@router.get("/areas")
+async def get_active_alert_areas_v2(db: Session = Depends(get_db)):
+    """Alias so /areas resolves before /{alert_id}."""
+    active_alerts = db.query(Alert).filter(Alert.active == True).all()
+    areas: set = set()
+    for alert in active_alerts:
+        if alert.location:
+            for city in alert.location.split(","):
+                s = city.strip()
+                if s:
+                    areas.add(s)
+    sorted_areas = sorted(areas)
+    return {"areas": sorted_areas, "count": len(sorted_areas), "has_alerts": len(sorted_areas) > 0}
+
+
 @router.get("/{alert_id}", response_model=AlertResponse)
 async def get_alert(alert_id: int, db: Session = Depends(get_db)):
     """

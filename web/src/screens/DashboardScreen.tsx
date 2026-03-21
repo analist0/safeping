@@ -8,6 +8,7 @@ import { MapView } from '../components/MapView';
 import { useGeolocation, haversineKm } from '../hooks/useGeolocation';
 import { QRCodeSVG } from 'qrcode.react';
 import jsQR from 'jsqr';
+import { supabase } from '../lib/supabase';
 
 /* ---- timeAgo ---- */
 function timeAgo(dateStr: string): string {
@@ -73,6 +74,7 @@ function QRScanner({ onScan, onClose }: { onScan: (code: string) => void; onClos
 const SHELTER_STATUSES = [
   { status:'SAFE', label:'\u05D1\u05E1\u05D3\u05E8', sublabel:'\u05D4\u05DE\u05E6\u05D1 \u05EA\u05E7\u05D9\u05DF', icon:'\u2713', color:'var(--success)', colorRaw:'16,185,129' },
   { status:'IN_SHELTER', label:'\u05D1\u05DE\u05E7\u05DC\u05D8', sublabel:'\u05D1\u05DE\u05E8\u05D7\u05D1 \u05DE\u05D5\u05D2\u05DF', icon:'\uD83D\uDEE1', color:'var(--brand)', colorRaw:'14,165,233' },
+  { status:'IN_MAMAD', label:'\u05D1\u05DE\u05DE"\u05D3', sublabel:'\u05D1\u05D7\u05D3\u05E8 \u05D4\u05D1\u05D9\u05D8\u05D7\u05D5\u05DF', icon:'\uD83C\uDFE0', color:'#3b82f6', colorRaw:'59,130,246' },
   { status:'HEADING_TO_SHELTER', label:'\u05D1\u05D3\u05E8\u05DA', sublabel:'\u05D1\u05D3\u05E8\u05DA \u05DC\u05DE\u05E7\u05DC\u05D8', icon:'\uD83C\uDFC3', color:'var(--warning)', colorRaw:'245,158,11' },
   { status:'NEED_HELP', label:'\u05E6\u05E8\u05D9\u05DA \u05E2\u05D6\u05E8\u05D4', sublabel:'\u05DC\u05D0 \u05DE\u05E6\u05DC\u05D9\u05D7 \u05DC\u05D4\u05D2\u05D9\u05E2', icon:'\u26A0', color:'var(--warning)', colorRaw:'245,158,11' },
   { status:'PANIC', label:'\u05D7\u05D9\u05E8\u05D5\u05DD \u05DE\u05D9\u05D9\u05D3\u05D9', sublabel:'\u05E9\u05DC\u05D9\u05D7\u05EA \u05D4\u05EA\u05E8\u05D0\u05D4 \u05DC\u05DB\u05D5\u05DC\u05DD', icon:'\uD83D\uDEA8', color:'var(--danger)', colorRaw:'244,63,94', isPanic:true },
@@ -207,6 +209,43 @@ export function DashboardScreen() {
 
   useEffect(() => { loadDashboard(); }, [familyId]);
 
+  // Supabase Realtime — instant family status updates
+  // postgres_changes fires on any status_logs INSERT → no manual broadcast needed
+  useEffect(() => {
+    if (!familyId) return;
+
+    const applyStatusUpdate = (payload: { user_id: number; status: string; location?: string | null; latitude?: number | null; longitude?: number | null; timestamp?: string }) => {
+      setFamilyStatus(prev => {
+        if (!prev) return prev;
+        const members = prev.members.map(m =>
+          m.user_id === payload.user_id
+            ? {
+                ...m,
+                current_status: payload.status,
+                status_timestamp: payload.timestamp ?? new Date().toISOString(),
+                location: payload.location ?? m.location,
+                latitude: payload.latitude ?? m.latitude,
+                longitude: payload.longitude ?? m.longitude,
+              }
+            : m
+        );
+        return { ...prev, members };
+      });
+      if (user && payload.user_id === user.id) setCurrentStatus(payload.status);
+    };
+
+    const channel = supabase
+      .channel(`family-${familyId}`)
+      .on(
+        'postgres_changes' as any,
+        { event: 'INSERT', schema: 'public', table: 'status_logs' },
+        ({ new: row }: any) => applyStatusUpdate(row)
+      )
+      .on('broadcast', { event: 'status_update' }, ({ payload }) => applyStatusUpdate(payload as any))
+      .subscribe();
+    return () => { supabase.removeChannel(channel); };
+  }, [familyId, user]);
+
   useEffect(() => {
     const fetchAlertCount = async () => {
       try { const data = await api.getAlerts(true); setActiveAlertCount(data.active_count); } catch {}
@@ -250,7 +289,7 @@ export function DashboardScreen() {
   };
 
   const handleShelterStatus = async (shelterStatus: typeof SHELTER_STATUSES[number]) => {
-    if (shelterStatus.isPanic) {
+    if ('isPanic' in shelterStatus && shelterStatus.isPanic) {
       setShowPanicModal(true);
       return;
     }
@@ -258,18 +297,10 @@ export function DashboardScreen() {
     const prevStatus = currentStatus;
     setCurrentStatus(shelterStatus.status);
     try {
-      let backendStatus: 'SAFE' | 'NEED_HELP';
-      let notes: string | undefined;
-      switch (shelterStatus.status) {
-        case 'HEADING_TO_SHELTER': backendStatus = 'NEED_HELP'; notes = '\u05D1\u05D3\u05E8\u05DA \u05DC\u05DE\u05E7\u05DC\u05D8'; break;
-        case 'IN_SHELTER': backendStatus = 'SAFE'; notes = '\u05D1\u05DE\u05E7\u05DC\u05D8'; break;
-        case 'NEED_HELP': backendStatus = 'NEED_HELP'; break;
-        default: backendStatus = 'SAFE'; break;
-      }
       const response = await api.updateStatus(
-        backendStatus,
+        shelterStatus.status,
         geoPos?.city ?? undefined,
-        notes,
+        undefined,
         geoPos?.lat,
         geoPos?.lng,
       );
@@ -553,7 +584,7 @@ export function DashboardScreen() {
                   </div>
                 )}
                 <div style={{ display:'flex', flexDirection:'column', gap:4 }}>
-                  {SHELTER_STATUSES.filter(s => !s.isPanic).map(s => {
+                  {SHELTER_STATUSES.filter(s => !('isPanic' in s && s.isPanic)).map(s => {
                     const isActive = currentStatus === s.status;
                     return (
                       <div

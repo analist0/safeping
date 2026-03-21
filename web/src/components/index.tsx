@@ -96,6 +96,7 @@ const STATUS_MAP: Record<string, { label: string; color: string; bg: string; ico
   NEED_HELP:    { label:'\u05E6\u05E8\u05D9\u05DA \u05E2\u05D6\u05E8\u05D4',  color:'var(--danger)',  bg:'var(--danger-dim)',  icon:'!' },
   NO_RESPONSE:  { label:'\u05D0\u05D9\u05DF \u05EA\u05D2\u05D5\u05D1\u05D4',  color:'var(--text-3)', bg:'rgba(71,85,105,0.2)', icon:'?' },
   IN_SHELTER:   { label:'\u05D1\u05DE\u05E7\u05DC\u05D8',      color:'var(--brand)',   bg:'var(--brand-dim)',   icon:'\uD83D\uDEE1' },
+  IN_MAMAD:     { label:'\u05D1\u05DE\u05DE"\u05D3',      color:'#3b82f6',        bg:'rgba(59,130,246,0.15)', icon:'\uD83C\uDFE0' },
   HEADING_TO_SHELTER: { label:'\u05D1\u05D3\u05E8\u05DA', color:'var(--warning)', bg:'var(--warning-dim)', icon:'\u2192' },
   PANIC:        { label:'\u05D7\u05D9\u05E8\u05D5\u05DD',      color:'var(--danger)',  bg:'var(--danger-dim)',  icon:'\uD83D\uDEA8' },
 };
@@ -104,6 +105,7 @@ const STATUS_MAP: Record<string, { label: string; color: string; bg: string; ico
 export const STATUS_HEX: Record<string, string> = {
   SAFE: '#10b981',
   IN_SHELTER: '#0ea5e9',
+  IN_MAMAD: '#3b82f6',
   HEADING_TO_SHELTER: '#f59e0b',
   NEED_HELP: '#f43f5e',
   PANIC: '#f43f5e',
@@ -113,6 +115,7 @@ export const STATUS_HEX: Record<string, string> = {
 export const STATUS_LABEL_HE: Record<string, string> = {
   SAFE: '\u05D1\u05E1\u05D3\u05E8',
   IN_SHELTER: '\u05D1\u05DE\u05E7\u05DC\u05D8',
+  IN_MAMAD: '\u05D1\u05DE\u05DE"\u05D3',
   HEADING_TO_SHELTER: '\u05D1\u05D3\u05E8\u05DA',
   NEED_HELP: '\u05E6\u05E8\u05D9\u05DA \u05E2\u05D6\u05E8\u05D4',
   PANIC: '\u05D7\u05D9\u05E8\u05D5\u05DD',
