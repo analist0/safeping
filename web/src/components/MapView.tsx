@@ -5,6 +5,14 @@ import type { FamilyMember } from '../services/api';
 import { STATUS_HEX, STATUS_LABEL_HE } from './index';
 import { haversineKm } from '../hooks/useGeolocation';
 
+export interface LocationPing {
+  user_id: number;
+  user_name?: string;
+  lat: number;
+  lng: number;
+  timestamp: string;
+}
+
 function makePinHtml(emoji: string, label: string, color: string): string {
   return `
     <div style="position:relative;width:44px;height:52px;filter:drop-shadow(0 2px 8px rgba(0,0,0,0.5))">
@@ -16,11 +24,7 @@ function makePinHtml(emoji: string, label: string, color: string): string {
     </div>`;
 }
 
-function makeMarkerHtml(color: string, isMe: boolean, isHeading: boolean, isShelter = false): string {
-  if (isShelter) {
-    return makePinHtml('🛡️', 'מקלט', '#0ea5e9');
-  }
-
+function makeMarkerHtml(color: string, isMe: boolean, isHeading: boolean): string {
   const pulse = isHeading
     ? `<div style="position:absolute;inset:-8px;border-radius:50%;border:2px solid ${color};opacity:0.6;animation:mapPulse 1.2s ease-in-out infinite"></div>
        <div style="position:absolute;inset:-16px;border-radius:50%;border:2px solid ${color};opacity:0.3;animation:mapPulse 1.2s ease-in-out infinite 0.4s"></div>`
@@ -32,13 +36,20 @@ function makeMarkerHtml(color: string, isMe: boolean, isHeading: boolean, isShel
     ? `border:3px solid white;box-shadow:0 0 0 2px ${color},0 4px 16px rgba(0,0,0,0.5);`
     : `border:2px solid rgba(255,255,255,0.8);box-shadow:0 2px 8px rgba(0,0,0,0.4);`;
 
+  // Heading members show running emoji + move animation on the label
+  const emoji = isHeading ? '🏃' : (isMe ? '📍' : '👤');
+  const movingLabel = isHeading
+    ? `<div style="position:absolute;top:-22px;left:50%;transform:translateX(-50%);white-space:nowrap;background:${color};color:white;font-size:9px;font-weight:700;padding:2px 6px;border-radius:4px;font-family:Heebo,sans-serif;animation:liveLabel 1s ease-in-out infinite alternate">🔴 LIVE</div>`
+    : '';
+
   return `
     <div style="position:relative;width:36px;height:36px">
       ${pulse}
       <div style="width:36px;height:36px;border-radius:50%;background:${color};${ring}display:flex;align-items:center;justify-content:center;font-size:14px">
-        ${isMe ? '📍' : '👤'}
+        ${emoji}
       </div>
-      ${isMe ? `<div style="position:absolute;top:-18px;left:50%;transform:translateX(-50%);white-space:nowrap;background:${color};color:white;font-size:9px;font-weight:700;padding:1px 5px;border-radius:4px;font-family:Heebo,sans-serif">אתה</div>` : ''}
+      ${isMe && !isHeading ? `<div style="position:absolute;top:-18px;left:50%;transform:translateX(-50%);white-space:nowrap;background:${color};color:white;font-size:9px;font-weight:700;padding:1px 5px;border-radius:4px;font-family:Heebo,sans-serif">אתה</div>` : ''}
+      ${movingLabel}
     </div>`;
 }
 
@@ -53,13 +64,22 @@ interface MapViewProps {
   pinnedShelterLat?: number;
   pinnedShelterLng?: number;
   pinnedShelterCity?: string;
+  locationPings?: LocationPing[];
 }
 
-export function MapView({ members, currentUserId, myLat, myLng, homeLat, homeLng, homeCity, pinnedShelterLat, pinnedShelterLng, pinnedShelterCity }: MapViewProps) {
+export function MapView({
+  members, currentUserId, myLat, myLng,
+  homeLat, homeLng, homeCity,
+  pinnedShelterLat, pinnedShelterLng, pinnedShelterCity,
+  locationPings = [],
+}: MapViewProps) {
   const mapRef = useRef<LMap | null>(null);
   const markersRef = useRef<Record<number, Marker>>({});
   const shelterLinesRef = useRef<Polyline[]>([]);
   const shelterCircleRef = useRef<ReturnType<typeof L.circle> | null>(null);
+  const breadcrumbLinesRef = useRef<Record<number, Polyline[]>>({});
+  const breadcrumbsRef = useRef<Record<number, [number, number][]>>({});
+  const shelterFlashRef = useRef<Set<number>>(new Set());
   const containerRef = useRef<HTMLDivElement>(null);
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -72,6 +92,19 @@ export function MapView({ members, currentUserId, myLat, myLng, homeLat, homeLng
       @keyframes mapPulse {
         0%,100% { transform: scale(1); opacity: 0.6; }
         50%       { transform: scale(1.4); opacity: 0.2; }
+      }
+      @keyframes liveLabel {
+        from { opacity: 0.7; }
+        to   { opacity: 1; box-shadow: 0 0 8px currentColor; }
+      }
+      @keyframes breadcrumbFade {
+        from { opacity: 0; }
+        to   { opacity: 0.6; }
+      }
+      @keyframes shelterArrival {
+        0%   { opacity: 0; transform: scale(0.5); }
+        60%  { opacity: 1; transform: scale(1.3); }
+        100% { opacity: 0; transform: scale(2); }
       }
       .leaflet-container { background: #0c1524 !important; font-family: Heebo, sans-serif; }
       .leaflet-tile { filter: brightness(0.7) saturate(0.8) hue-rotate(180deg); }
@@ -87,6 +120,7 @@ export function MapView({ members, currentUserId, myLat, myLng, homeLat, homeLng
       }
       .safeping-popup .leaflet-popup-tip { background: rgba(15,23,42,0.95); }
       .safeping-popup .leaflet-popup-close-button { color: #94a3b8; }
+      .leaflet-marker-icon { transition: left 0.5s ease-out, top 0.5s ease-out; }
     `;
     document.head.appendChild(style);
   }, []);
@@ -118,9 +152,101 @@ export function MapView({ members, currentUserId, myLat, myLng, homeLat, homeLng
         markersRef.current = {};
         shelterLinesRef.current = [];
         shelterCircleRef.current = null;
+        breadcrumbLinesRef.current = {};
+        breadcrumbsRef.current = {};
       }
     };
   }, [initMap]);
+
+  // Handle incoming location pings — update breadcrumb trail + marker position
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || locationPings.length === 0) return;
+
+    for (const ping of locationPings) {
+      const { user_id, lat, lng } = ping;
+
+      // Append to breadcrumb buffer (max 15 points)
+      if (!breadcrumbsRef.current[user_id]) breadcrumbsRef.current[user_id] = [];
+      const trail = breadcrumbsRef.current[user_id];
+      const prevLen = trail.length;
+      trail.push([lat, lng]);
+
+      if (trail.length > 15) {
+        // Trail overflowed: remove the oldest segment and fade-update existing ones
+        trail.shift();
+        // Full redraw needed (opacity values change for all segments)
+        if (!breadcrumbLinesRef.current[user_id]) breadcrumbLinesRef.current[user_id] = [];
+        breadcrumbLinesRef.current[user_id].forEach(l => { try { l.remove(); } catch { /* ok */ } });
+        breadcrumbLinesRef.current[user_id] = [];
+        for (let i = 1; i < trail.length; i++) {
+          const opacity = 0.15 + (i / trail.length) * 0.55;
+          const weight = 1 + (i / trail.length) * 2;
+          const seg = L.polyline([trail[i - 1], trail[i]], {
+            color: STATUS_HEX.HEADING_TO_SHELTER,
+            weight, opacity, dashArray: i < trail.length - 1 ? '4 4' : undefined,
+          }).addTo(map);
+          breadcrumbLinesRef.current[user_id].push(seg);
+        }
+      } else if (trail.length >= 2) {
+        // Append only the newest segment — O(1) instead of O(n)
+        if (!breadcrumbLinesRef.current[user_id]) breadcrumbLinesRef.current[user_id] = [];
+        const i = trail.length - 1;
+        const opacity = 0.15 + (i / trail.length) * 0.55;
+        const weight = 1 + (i / trail.length) * 2;
+        // Update the previous segment's dashArray (it was the "newest" last tick)
+        if (prevLen >= 2) {
+          const prev = breadcrumbLinesRef.current[user_id][prevLen - 2];
+          if (prev) try { prev.setStyle({ dashArray: '4 4' }); } catch { /* ok */ }
+        }
+        const seg = L.polyline([trail[i - 1], trail[i]], {
+          color: STATUS_HEX.HEADING_TO_SHELTER,
+          weight, opacity, dashArray: undefined,
+        }).addTo(map);
+        breadcrumbLinesRef.current[user_id].push(seg);
+      }
+
+      // Move the marker smoothly to new position
+      if (markersRef.current[user_id]) {
+        markersRef.current[user_id].setLatLng([lat, lng]);
+      }
+
+      // Check shelter arrival (within 50m)
+      const sLat = pinnedShelterLat;
+      const sLng = pinnedShelterLng;
+      if (sLat && sLng && !shelterFlashRef.current.has(user_id)) {
+        const dist = haversineKm(lat, lng, sLat, sLng);
+        if (dist < 0.05) {
+          shelterFlashRef.current.add(user_id);
+          // Flash green circle at shelter
+          const flash = L.circle([sLat, sLng], {
+            radius: 40,
+            color: '#10b981',
+            fillColor: '#10b981',
+            fillOpacity: 0.6,
+            weight: 0,
+          }).addTo(map);
+          setTimeout(() => { try { flash.remove(); } catch { /* ok */ } }, 1500);
+        }
+      }
+    }
+  }, [locationPings, pinnedShelterLat, pinnedShelterLng]);
+
+  // Clear breadcrumb trails for members no longer HEADING_TO_SHELTER
+  useEffect(() => {
+    const headingIds = new Set(
+      members.filter(m => m.current_status === 'HEADING_TO_SHELTER').map(m => m.user_id)
+    );
+    Object.keys(breadcrumbLinesRef.current).forEach(idStr => {
+      const id = Number(idStr);
+      if (!headingIds.has(id)) {
+        breadcrumbLinesRef.current[id]?.forEach(l => { try { l.remove(); } catch { /* ok */ } });
+        delete breadcrumbLinesRef.current[id];
+        delete breadcrumbsRef.current[id];
+        shelterFlashRef.current.delete(id);
+      }
+    });
+  }, [members]);
 
   // Update markers whenever members or my position changes
   useEffect(() => {
@@ -164,7 +290,7 @@ export function MapView({ members, currentUserId, myLat, myLng, homeLat, homeLng
     const currentIds = new Set(members.map(m => m.user_id));
     Object.keys(markersRef.current).forEach(idStr => {
       const id = Number(idStr);
-      if (!currentIds.has(id) && id !== -1) {
+      if (!currentIds.has(id) && id !== -1 && id !== -2) {
         try { markersRef.current[id].remove(); } catch { /* ok */ }
         delete markersRef.current[id];
       }
@@ -189,6 +315,7 @@ export function MapView({ members, currentUserId, myLat, myLng, homeLat, homeLng
         <div style="min-width:140px;padding:4px 0">
           <div style="font-weight:700;font-size:14px;margin-bottom:4px">${m.user_name}</div>
           <div style="display:inline-block;padding:2px 8px;border-radius:999px;background:${color}22;border:1px solid ${color};color:${color};font-size:11px;font-weight:600;margin-bottom:4px">${STATUS_LABEL_HE[status] ?? status}</div>
+          ${isHeading ? `<div style="color:#f59e0b;font-size:11px;font-weight:600;animation:liveLabel 1s ease-in-out infinite alternate">🔴 מעקב חי פעיל</div>` : ''}
           ${m.location ? `<div style="color:#94a3b8;font-size:11px">📍 ${m.location}</div>` : ''}
           ${distStr ? `<div style="color:#94a3b8;font-size:11px;margin-top:2px">🏠 ${distStr}</div>` : ''}
           ${m.status_timestamp ? `<div style="color:#64748b;font-size:10px;margin-top:4px">${new Date(m.status_timestamp).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' })}</div>` : ''}
@@ -274,6 +401,7 @@ export function MapView({ members, currentUserId, myLat, myLng, homeLat, homeLng
     [members, currentUserId]
   );
   const hasAnything = membersWithCoords > 0 || !!(homeLat && homeLng);
+  const anyHeading = members.some(m => m.current_status === 'HEADING_TO_SHELTER');
 
   return (
     <div style={{ position: 'relative' }}>
@@ -291,6 +419,16 @@ export function MapView({ members, currentUserId, myLat, myLng, homeLat, homeLng
             width: 8, height: 8, borderRadius: '50%', background: '#10b981',
             animation: 'ring-pulse 1.5s ease-in-out infinite',
           }} />
+          {anyHeading && (
+            <span style={{
+              fontSize: 10, fontWeight: 700, color: '#f59e0b',
+              background: 'rgba(245,158,11,0.12)', border: '1px solid rgba(245,158,11,0.3)',
+              borderRadius: 6, padding: '1px 7px', letterSpacing: 0.5,
+              animation: 'liveLabel 1s ease-in-out infinite alternate',
+            }}>
+              🔴 LIVE
+            </span>
+          )}
         </div>
         <span style={{ fontSize: 11, color: 'var(--text-3)' }}>
           {membersWithCoords} {membersWithCoords === 1 ? 'חבר' : 'חברים'} ממוקמ{membersWithCoords === 1 ? '' : 'ים'}

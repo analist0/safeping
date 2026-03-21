@@ -5,7 +5,10 @@ import { api } from '../services/api';
 import type { Family, FamilyStatusResponse } from '../services/api';
 import { Button, Card, StatusBadge, Input, AnimatedBackground, ShieldLogo, Avatar, AvatarUpload, LiveDot, useRipple, toast, SkeletonCard, Skeleton, EmptyState, ProgressBar, Modal } from '../components';
 import { MapView } from '../components/MapView';
+import type { LocationPing } from '../components/MapView';
+import { LocationPermissionModal } from '../components/LocationPermissionModal';
 import { useGeolocation, haversineKm } from '../hooks/useGeolocation';
+import { useLocationBroadcast } from '../hooks/useLocationBroadcast';
 import { QRCodeSVG } from 'qrcode.react';
 import jsQR from 'jsqr';
 import { supabase } from '../lib/supabase';
@@ -115,7 +118,7 @@ export function DashboardScreen() {
   const { user, familyId, avatarUrl, logout, setFamilyId, setAvatarUrl } = useAuth();
   const navigate = useNavigate();
   const createRipple = useRipple();
-  const { position: geoPos, error: geoError } = useGeolocation();
+  const { position: geoPos, error: geoError, request: requestGeo } = useGeolocation();
   const [family, setFamily] = useState<Family | null>(null);
   const [familyStatus, setFamilyStatus] = useState<FamilyStatusResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -129,6 +132,11 @@ export function DashboardScreen() {
   const [showPanicModal, setShowPanicModal] = useState(false);
   const [panicLoading, setPanicLoading] = useState(false);
   const [alertBannerDismissed, setAlertBannerDismissed] = useState(false);
+  const [showLocationModal, setShowLocationModal] = useState(false);
+  const [locationPings, setLocationPings] = useState<LocationPing[]>([]);
+
+  // Activate live location broadcasting when heading to shelter
+  useLocationBroadcast(currentStatus, geoPos);
 
   // Home location (persisted in localStorage)
   const [homeLat, setHomeLat] = useState<number | null>(() => {
@@ -175,6 +183,22 @@ export function DashboardScreen() {
     setPinnedShelterLat(geoPos.lat); setPinnedShelterLng(geoPos.lng); setPinnedShelterCity(geoPos.city);
     toast.success(`🛡️ מקלט הקבוצה נשמר: ${geoPos.city || 'מיקום נוכחי'}`);
   };
+
+  // Show permission modal when no location and no error (not yet asked)
+  const permissionShownRef = useRef(false);
+  useEffect(() => {
+    if (!geoPos && !geoError && !permissionShownRef.current) {
+      // Small delay so dashboard loads first
+      const t = setTimeout(() => {
+        if (!permissionShownRef.current) {
+          setShowLocationModal(true);
+          permissionShownRef.current = true;
+        }
+      }, 800);
+      return () => clearTimeout(t);
+    }
+    if (geoPos && showLocationModal) setShowLocationModal(false);
+  }, [geoPos, geoError]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Toast on first position fix or error
   const geoPrevRef = useRef<{ hasPos: boolean; hasErr: boolean }>({ hasPos: false, hasErr: false });
@@ -234,6 +258,18 @@ export function DashboardScreen() {
       if (user && payload.user_id === user.id) setCurrentStatus(payload.status);
     };
 
+    const applyLocationPing = (payload: { user_id: number; latitude?: number | null; longitude?: number | null; timestamp?: string }) => {
+      if (!payload.latitude || !payload.longitude) return;
+      const ping: LocationPing = {
+        user_id: payload.user_id,
+        lat: payload.latitude,
+        lng: payload.longitude,
+        timestamp: payload.timestamp ?? new Date().toISOString(),
+      };
+      // Pass as single-element array so MapView processes it
+      setLocationPings([ping]);
+    };
+
     const channel = supabase
       .channel(`family-${familyId}`)
       .on(
@@ -242,6 +278,7 @@ export function DashboardScreen() {
         ({ new: row }: any) => applyStatusUpdate(row)
       )
       .on('broadcast', { event: 'status_update' }, ({ payload }) => applyStatusUpdate(payload as any))
+      .on('broadcast', { event: 'location_ping' }, ({ payload }) => applyLocationPing(payload as any))
       .subscribe();
     return () => { supabase.removeChannel(channel); };
   }, [familyId, user]);
@@ -388,6 +425,14 @@ export function DashboardScreen() {
     <div style={{ minHeight:'100vh', position:'relative' }}>
       <AnimatedBackground />
 
+      {/* Location permission modal */}
+      {showLocationModal && (
+        <LocationPermissionModal
+          onGranted={() => { setShowLocationModal(false); requestGeo(); }}
+          onDismiss={() => setShowLocationModal(false)}
+        />
+      )}
+
       {/* ===== NAVBAR (52px) ===== */}
       <header style={{
         position:'sticky', top:0, zIndex:50, height:52,
@@ -510,20 +555,59 @@ export function DashboardScreen() {
                   </div>
                 )}
 
+                {/* GPS accuracy badge */}
+                {geoPos ? (
+                  <div style={{ display:'flex', alignItems:'center', gap:5, marginBottom:4 }}>
+                    <div style={{ width:6, height:6, borderRadius:'50%', background:'#10b981', animation:'ring-pulse 1.5s ease-in-out infinite' }} />
+                    <span style={{ fontSize:10, color:'#10b981', fontWeight:600 }}>
+                      GPS פעיל — דיוק {Math.round(geoPos.accuracy)}מ׳
+                    </span>
+                  </div>
+                ) : (
+                  <button onClick={() => setShowLocationModal(true)} style={{
+                    background:'rgba(14,165,233,0.08)', border:'1px solid rgba(14,165,233,0.25)',
+                    borderRadius:8, padding:'6px 10px', cursor:'pointer', width:'100%',
+                    color:'var(--brand)', fontSize:11, fontFamily:'Heebo, sans-serif',
+                    fontWeight:600, marginBottom:4, display:'flex', alignItems:'center', justifyContent:'center', gap:5,
+                  }}>
+                    📍 הפעל מיקום GPS
+                  </button>
+                )}
+
                 {/* Home location row */}
                 <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', gap:6 }}>
-                  {homeLat ? (
-                    <span style={{ fontSize:11, color:'var(--text-3)', overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>
-                      🏠 {homeCity || `${homeLat.toFixed(3)}, ${homeLng?.toFixed(3)}`}
-                    </span>
-                  ) : (
-                    <span style={{ fontSize:11, color:'var(--text-3)' }}>{'אין מיקום בית שמור'}</span>
-                  )}
-                  <button onClick={saveHome} style={{
-                    flexShrink:0, background:'var(--surface-2)', border:'1px solid var(--border-2)',
-                    borderRadius:6, padding:'3px 8px', cursor:'pointer',
-                    color:'var(--text-2)', fontSize:11, fontFamily:'Heebo, sans-serif', whiteSpace:'nowrap',
-                  }}>
+                  <div style={{ display:'flex', alignItems:'center', gap:4, overflow:'hidden' }}>
+                    {homeLat ? (
+                      <>
+                        <span style={{ fontSize:11, color:'#10b981', overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>
+                          🏠 {homeCity || `${homeLat.toFixed(3)}, ${homeLng?.toFixed(3)}`}
+                        </span>
+                        <button onClick={() => {
+                          localStorage.removeItem('safeping_home_lat');
+                          localStorage.removeItem('safeping_home_lng');
+                          localStorage.removeItem('safeping_home_city');
+                          setHomeLat(null); setHomeLng(null); setHomeCity(null);
+                          toast.success('מיקום הבית הוסר');
+                        }} style={{
+                          flexShrink:0, background:'none', border:'none', cursor:'pointer',
+                          color:'var(--text-3)', fontSize:13, padding:'0 2px', lineHeight:1,
+                        }}>×</button>
+                      </>
+                    ) : (
+                      <span style={{ fontSize:11, color:'var(--text-3)' }}>אין מיקום בית שמור</span>
+                    )}
+                  </div>
+                  <button
+                    onClick={saveHome}
+                    disabled={!geoPos}
+                    style={{
+                      flexShrink:0, background: geoPos ? 'var(--surface-2)' : 'transparent',
+                      border:`1px solid ${geoPos ? 'var(--border-2)' : 'rgba(100,116,139,0.2)'}`,
+                      borderRadius:6, padding:'3px 8px', cursor: geoPos ? 'pointer' : 'not-allowed',
+                      color: geoPos ? 'var(--text-2)' : 'var(--text-3)', fontSize:11,
+                      fontFamily:'Heebo, sans-serif', whiteSpace:'nowrap', opacity: geoPos ? 1 : 0.45,
+                    }}
+                  >
                     {homeLat ? '🔄 עדכן' : '🏠 זה הבית'}
                   </button>
                 </div>
@@ -531,7 +615,7 @@ export function DashboardScreen() {
                 {/* Distance to home (if GPS active and home saved) */}
                 {geoPos && homeLat && homeLng && currentStatus !== 'SAFE' && (
                   <div style={{
-                    marginTop:6, fontSize:11, color:'var(--brand)',
+                    marginTop:4, fontSize:11, color:'var(--brand)',
                     background:'var(--brand-dim)', border:'1px solid var(--brand-border)',
                     borderRadius:6, padding:'4px 8px', textAlign:'center',
                   }}>
@@ -541,18 +625,38 @@ export function DashboardScreen() {
 
                 {/* Shelter location row */}
                 <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', gap:6, marginTop:8 }}>
-                  {pinnedShelterLat ? (
-                    <span style={{ fontSize:11, color:'var(--brand)', overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>
-                      🛡️ {pinnedShelterCity || `${pinnedShelterLat.toFixed(3)}, ${pinnedShelterLng?.toFixed(3)}`}
-                    </span>
-                  ) : (
-                    <span style={{ fontSize:11, color:'var(--text-3)' }}>{'אין מקלט מוגדר'}</span>
-                  )}
-                  <button onClick={saveShelter} style={{
-                    flexShrink:0, background:'var(--brand-dim)', border:'1px solid var(--brand-border)',
-                    borderRadius:6, padding:'3px 8px', cursor:'pointer',
-                    color:'var(--brand)', fontSize:11, fontFamily:'Heebo, sans-serif', whiteSpace:'nowrap',
-                  }}>
+                  <div style={{ display:'flex', alignItems:'center', gap:4, overflow:'hidden' }}>
+                    {pinnedShelterLat ? (
+                      <>
+                        <span style={{ fontSize:11, color:'var(--brand)', overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>
+                          🛡️ {pinnedShelterCity || `${pinnedShelterLat.toFixed(3)}, ${pinnedShelterLng?.toFixed(3)}`}
+                        </span>
+                        <button onClick={() => {
+                          localStorage.removeItem(`${shelterKey}_lat`);
+                          localStorage.removeItem(`${shelterKey}_lng`);
+                          localStorage.removeItem(`${shelterKey}_city`);
+                          setPinnedShelterLat(null); setPinnedShelterLng(null); setPinnedShelterCity(null);
+                          toast.success('מקלט הוסר');
+                        }} style={{
+                          flexShrink:0, background:'none', border:'none', cursor:'pointer',
+                          color:'var(--text-3)', fontSize:13, padding:'0 2px', lineHeight:1,
+                        }}>×</button>
+                      </>
+                    ) : (
+                      <span style={{ fontSize:11, color:'var(--text-3)' }}>אין מקלט מוגדר</span>
+                    )}
+                  </div>
+                  <button
+                    onClick={saveShelter}
+                    disabled={!geoPos}
+                    style={{
+                      flexShrink:0, background: geoPos ? 'var(--brand-dim)' : 'transparent',
+                      border:`1px solid ${geoPos ? 'var(--brand-border)' : 'rgba(100,116,139,0.2)'}`,
+                      borderRadius:6, padding:'3px 8px', cursor: geoPos ? 'pointer' : 'not-allowed',
+                      color: geoPos ? 'var(--brand)' : 'var(--text-3)', fontSize:11,
+                      fontFamily:'Heebo, sans-serif', whiteSpace:'nowrap', opacity: geoPos ? 1 : 0.45,
+                    }}
+                  >
                     {pinnedShelterLat ? '🔄 עדכן' : '🛡️ זה המקלט'}
                   </button>
                 </div>
@@ -769,6 +873,7 @@ export function DashboardScreen() {
                   pinnedShelterLat={pinnedShelterLat ?? undefined}
                   pinnedShelterLng={pinnedShelterLng ?? undefined}
                   pinnedShelterCity={pinnedShelterCity ?? undefined}
+                  locationPings={locationPings}
                 />
               </div>
 

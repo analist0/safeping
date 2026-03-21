@@ -172,6 +172,10 @@ class ApiClient {
     }
   }
 
+  async postLocation(latitude: number, longitude: number, location?: string): Promise<void> {
+    await this.client.post('/location/ping', { latitude, longitude, location });
+  }
+
   async getMe(): Promise<User> {
     const response = await this.client.get('/users/me');
     return response.data;
