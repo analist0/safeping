@@ -1,7 +1,7 @@
 import { useEffect, useRef, useMemo, useCallback } from 'react';
 import L from 'leaflet';
 import type { Map as LMap, Marker, Polyline } from 'leaflet';
-import type { FamilyMember } from '../services/api';
+import type { FamilyMember, PublicShelter } from '../services/api';
 import { STATUS_HEX, STATUS_LABEL_HE } from './index';
 import { haversineKm } from '../hooks/useGeolocation';
 
@@ -12,6 +12,13 @@ export interface LocationPing {
   lng: number;
   timestamp: string;
 }
+
+const PIN_ICON_CONFIG = {
+  iconSize:    [44, 52] as [number, number],
+  iconAnchor:  [22, 52] as [number, number],
+  popupAnchor: [0, -52] as [number, number],
+  className:   '',
+} as const;
 
 function makePinHtml(emoji: string, label: string, color: string): string {
   return `
@@ -65,6 +72,7 @@ interface MapViewProps {
   pinnedShelterLng?: number;
   pinnedShelterCity?: string;
   locationPings?: LocationPing[];
+  nearestShelters?: PublicShelter[];
 }
 
 export function MapView({
@@ -72,6 +80,7 @@ export function MapView({
   homeLat, homeLng, homeCity,
   pinnedShelterLat, pinnedShelterLng, pinnedShelterCity,
   locationPings = [],
+  nearestShelters = [],
 }: MapViewProps) {
   const mapRef = useRef<LMap | null>(null);
   const markersRef = useRef<Record<number, Marker>>({});
@@ -80,6 +89,7 @@ export function MapView({
   const breadcrumbLinesRef = useRef<Record<number, Polyline[]>>({});
   const breadcrumbsRef = useRef<Record<number, [number, number][]>>({});
   const shelterFlashRef = useRef<Set<number>>(new Set());
+  const publicShelterMarkersRef = useRef<Marker[]>([]);
   const containerRef = useRef<HTMLDivElement>(null);
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -154,6 +164,7 @@ export function MapView({
         shelterCircleRef.current = null;
         breadcrumbLinesRef.current = {};
         breadcrumbsRef.current = {};
+        publicShelterMarkersRef.current = [];
       }
     };
   }, [initMap]);
@@ -349,13 +360,7 @@ export function MapView({
     // Shelter marker (id = -1)
     if (shelterLat && shelterLng) {
       bounds.push([shelterLat, shelterLng]);
-      const shelterIcon = L.divIcon({
-        html: makePinHtml('🛡️', shelterLabel, '#0ea5e9'),
-        className: '',
-        iconSize: [44, 52],
-        iconAnchor: [22, 52],
-        popupAnchor: [0, -52],
-      });
+      const shelterIcon = L.divIcon({ ...PIN_ICON_CONFIG, html: makePinHtml('🛡️', shelterLabel, '#0ea5e9') });
       if (markersRef.current[-1]) {
         markersRef.current[-1].setLatLng([shelterLat, shelterLng]);
       } else {
@@ -369,13 +374,7 @@ export function MapView({
     // Home marker (id = -2)
     if (homeLat && homeLng) {
       bounds.push([homeLat, homeLng]);
-      const homeIcon = L.divIcon({
-        html: makePinHtml('🏠', homeCity || 'הבית', '#10b981'),
-        className: '',
-        iconSize: [44, 52],
-        iconAnchor: [22, 52],
-        popupAnchor: [0, -52],
-      });
+      const homeIcon = L.divIcon({ ...PIN_ICON_CONFIG, html: makePinHtml('🏠', homeCity || 'הבית', '#10b981') });
       if (markersRef.current[-2]) {
         markersRef.current[-2].setLatLng([homeLat, homeLng]);
       } else {
@@ -395,6 +394,36 @@ export function MapView({
       try { map.fitBounds(bounds, { padding: [40, 40], maxZoom: 16 }); } catch { /* ok */ }
     }
   }, [members, currentUserId, myLat, myLng, homeLat, homeLng, homeCity, pinnedShelterLat, pinnedShelterLng, pinnedShelterCity]);
+
+  // Render public shelter pins from harvester
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    // Remove old public shelter pins
+    publicShelterMarkersRef.current.forEach(m => { try { m.remove(); } catch { /* ok */ } });
+    publicShelterMarkersRef.current = [];
+
+    for (const s of nearestShelters) {
+      if (!s.lat || !s.lng) continue;
+      const label = s.name || s.shelter_type || 'מקלט';
+      const icon = L.divIcon({ ...PIN_ICON_CONFIG, html: makePinHtml('🏛️', label.length > 8 ? label.slice(0, 8) + '…' : label, '#7c3aed') });
+      const accessStr = s.accessible === true ? 'נגיש ♿' : s.accessible === false ? 'לא נגיש' : '';
+      const capStr = s.capacity ? `קיבולת: ${s.capacity}` : '';
+      const popupHtml = `
+        <div style="min-width:130px;font-family:Heebo,sans-serif;direction:rtl;font-size:12px">
+          <div style="font-weight:700;font-size:13px;margin-bottom:3px">${s.name || label}</div>
+          ${s.address ? `<div style="color:#94a3b8;margin-bottom:2px">📍 ${s.address}</div>` : ''}
+          ${s.city ? `<div style="color:#94a3b8;margin-bottom:2px">🏙️ ${s.city}</div>` : ''}
+          ${capStr ? `<div style="color:#94a3b8;margin-bottom:2px">${capStr}</div>` : ''}
+          ${accessStr ? `<div style="color:#94a3b8">${accessStr}</div>` : ''}
+        </div>`;
+      const marker = L.marker([s.lat, s.lng], { icon })
+        .addTo(map)
+        .bindPopup(popupHtml, { className: 'safeping-popup', maxWidth: 220 });
+      publicShelterMarkersRef.current.push(marker);
+    }
+  }, [nearestShelters]);
 
   const membersWithCoords = useMemo(
     () => members.filter(m => m.latitude || m.longitude || m.user_id === currentUserId).length,

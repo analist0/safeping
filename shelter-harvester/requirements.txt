@@ -1,0 +1,9 @@
+httpx>=0.27.0
+tenacity>=8.3.0
+beautifulsoup4>=4.12.0
+pydantic>=2.7.0
+python-dotenv>=1.0.0
+supabase>=2.4.0
+
+# Optional — improves dedup name matching; falls back to geo-only without it
+rapidfuzz>=3.9.0

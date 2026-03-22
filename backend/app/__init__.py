@@ -11,7 +11,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from .database import init_db
-from .api import users, families, status, alerts, auth, stream, events, location
+from .api import users, families, status, alerts, auth, stream, events, location, shelters
 from .workers.cleanup_worker import run_cleanup_worker
 
 logging.basicConfig(
@@ -73,6 +73,7 @@ app.include_router(alerts.router, prefix="/api/v1")
 app.include_router(stream.router, prefix="/api/v1")
 app.include_router(events.router, prefix="/api/v1")
 app.include_router(location.router, prefix="/api/v1")
+app.include_router(shelters.router, prefix="/api/v1")
 
 
 @app.get("/")

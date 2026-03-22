@@ -54,6 +54,20 @@ export interface FamilyStatusResponse {
   last_updated: string;
 }
 
+export interface PublicShelter {
+  id: string;
+  city: string;
+  name?: string | null;
+  address?: string | null;
+  lat: number;
+  lng: number;
+  shelter_type?: string | null;
+  capacity?: number | null;
+  accessible?: boolean | null;
+  status?: 'active' | 'stale' | 'closed' | 'unknown';
+  confidence_score?: number;
+}
+
 export interface Alert {
   id: number;
   location: string;
@@ -174,6 +188,15 @@ class ApiClient {
 
   async postLocation(latitude: number, longitude: number, location?: string): Promise<void> {
     await this.client.post('/location/ping', { latitude, longitude, location });
+  }
+
+  async getNearestShelters(lat: number, lng: number, limit = 5): Promise<PublicShelter[]> {
+    try {
+      const response = await this.client.get('/shelters/nearest', { params: { lat, lng, limit } });
+      return response.data?.shelters ?? [];
+    } catch {
+      return [];
+    }
   }
 
   async getMe(): Promise<User> {

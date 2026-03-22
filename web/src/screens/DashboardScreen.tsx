@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { api } from '../services/api';
-import type { Family, FamilyStatusResponse } from '../services/api';
+import type { Family, FamilyStatusResponse, PublicShelter } from '../services/api';
 import { Button, Card, StatusBadge, Input, AnimatedBackground, ShieldLogo, Avatar, AvatarUpload, LiveDot, useRipple, toast, SkeletonCard, Skeleton, EmptyState, ProgressBar, Modal } from '../components';
 import { MapView } from '../components/MapView';
 import type { LocationPing } from '../components/MapView';
@@ -134,6 +134,8 @@ export function DashboardScreen() {
   const [alertBannerDismissed, setAlertBannerDismissed] = useState(false);
   const [showLocationModal, setShowLocationModal] = useState(false);
   const [locationPings, setLocationPings] = useState<LocationPing[]>([]);
+  const [nearestShelters, setNearestShelters] = useState<PublicShelter[]>([]);
+  const shelterFetchedForRef = useRef<[number, number] | null>(null);
 
   // Activate live location broadcasting when heading to shelter
   useLocationBroadcast(currentStatus, geoPos);
@@ -212,6 +214,18 @@ export function DashboardScreen() {
       geoPrevRef.current = { ...prev, hasErr: true };
     }
   }, [geoPos, geoError]);
+
+  // Fetch nearest public shelters once GPS is acquired.
+  // Re-fetches only when user moves >500m from last fetch point.
+  useEffect(() => {
+    if (!geoPos) return;
+    const prev = shelterFetchedForRef.current;
+    if (prev && haversineKm(geoPos.lat, geoPos.lng, prev[0], prev[1]) < 0.5) return;
+    shelterFetchedForRef.current = [geoPos.lat, geoPos.lng];
+    api.getNearestShelters(geoPos.lat, geoPos.lng, 5)
+      .then(setNearestShelters)
+      .catch(() => { shelterFetchedForRef.current = null; }); // reset on error so it retries
+  }, [geoPos]);
 
   // Shelter auto-detect: if within 50m of known shelter (pinned or from a member IN_SHELTER)
   const shelterPromptedRef = useRef(false);
@@ -874,6 +888,7 @@ export function DashboardScreen() {
                   pinnedShelterLng={pinnedShelterLng ?? undefined}
                   pinnedShelterCity={pinnedShelterCity ?? undefined}
                   locationPings={locationPings}
+                  nearestShelters={nearestShelters}
                 />
               </div>
 
