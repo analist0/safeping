@@ -25,7 +25,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 from dotenv import load_dotenv
 load_dotenv(Path(__file__).parent.parent / ".env")
 
-from core.dedupe import dedupe
+from core.dedupe import deduplicate as dedupe
 from core.storage import upsert_shelters, mark_stale
 from collectors.govmap import fetch_govmap
 from collectors.tel_aviv import fetch_tel_aviv

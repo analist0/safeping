@@ -90,6 +90,7 @@ export function MapView({
   const breadcrumbsRef = useRef<Record<number, [number, number][]>>({});
   const shelterFlashRef = useRef<Set<number>>(new Set());
   const publicShelterMarkersRef = useRef<Marker[]>([]);
+  const nearestToUserLineRef = useRef<Polyline | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -165,6 +166,10 @@ export function MapView({
         breadcrumbLinesRef.current = {};
         breadcrumbsRef.current = {};
         publicShelterMarkersRef.current = [];
+        if (nearestToUserLineRef.current) {
+          try { nearestToUserLineRef.current.remove(); } catch { /* ok */ }
+          nearestToUserLineRef.current = null;
+        }
       }
     };
   }, [initMap]);
@@ -395,24 +400,33 @@ export function MapView({
     }
   }, [members, currentUserId, myLat, myLng, homeLat, homeLng, homeCity, pinnedShelterLat, pinnedShelterLng, pinnedShelterCity]);
 
-  // Render public shelter pins from harvester
+  // Effect 1: Render public shelter pins — runs only when shelter list changes, not on GPS moves
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
 
-    // Remove old public shelter pins
     publicShelterMarkersRef.current.forEach(m => { try { m.remove(); } catch { /* ok */ } });
     publicShelterMarkersRef.current = [];
 
-    for (const s of nearestShelters) {
-      if (!s.lat || !s.lng) continue;
+    nearestShelters.forEach((s, idx) => {
+      if (!s.lat || !s.lng) return;
+      const isNearest = idx === 0;
       const label = s.name || s.shelter_type || 'מקלט';
-      const icon = L.divIcon({ ...PIN_ICON_CONFIG, html: makePinHtml('🏛️', label.length > 8 ? label.slice(0, 8) + '…' : label, '#7c3aed') });
+      const pinColor = isNearest ? '#d97706' : '#7c3aed';
+      const pinEmoji = isNearest ? '⭐' : '🏛️';
+      const icon = L.divIcon({ ...PIN_ICON_CONFIG, html: makePinHtml(pinEmoji, label.length > 8 ? label.slice(0, 8) + '…' : label, pinColor) });
+
       const accessStr = s.accessible === true ? 'נגיש ♿' : s.accessible === false ? 'לא נגיש' : '';
       const capStr = s.capacity ? `קיבולת: ${s.capacity}` : '';
+      // Use RPC-returned distance when available; avoids recalculating on every GPS tick
+      const distStr = (isNearest && s.distance_km != null)
+        ? `<div style="color:#d97706;font-weight:700;font-size:12px;margin-bottom:3px">📏 ${(s.distance_km * 1000).toFixed(0)} מ׳ ממך</div>`
+        : '';
       const popupHtml = `
         <div style="min-width:130px;font-family:Heebo,sans-serif;direction:rtl;font-size:12px">
+          ${isNearest ? '<div style="color:#d97706;font-weight:800;font-size:11px;margin-bottom:4px">⭐ הקרוב ביותר</div>' : ''}
           <div style="font-weight:700;font-size:13px;margin-bottom:3px">${s.name || label}</div>
+          ${distStr}
           ${s.address ? `<div style="color:#94a3b8;margin-bottom:2px">📍 ${s.address}</div>` : ''}
           ${s.city ? `<div style="color:#94a3b8;margin-bottom:2px">🏙️ ${s.city}</div>` : ''}
           ${capStr ? `<div style="color:#94a3b8;margin-bottom:2px">${capStr}</div>` : ''}
@@ -422,8 +436,26 @@ export function MapView({
         .addTo(map)
         .bindPopup(popupHtml, { className: 'safeping-popup', maxWidth: 220 });
       publicShelterMarkersRef.current.push(marker);
-    }
+    });
   }, [nearestShelters]);
+
+  // Effect 2: Update user→nearest shelter line — runs on GPS moves without touching pins
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    if (nearestToUserLineRef.current) {
+      try { nearestToUserLineRef.current.remove(); } catch { /* ok */ }
+      nearestToUserLineRef.current = null;
+    }
+
+    const nearest = nearestShelters[0];
+    if (nearest?.lat && nearest?.lng && myLat && myLng) {
+      nearestToUserLineRef.current = L.polyline([[myLat, myLng], [nearest.lat, nearest.lng]], {
+        color: '#d97706', weight: 2, dashArray: '8 6', opacity: 0.7,
+      }).addTo(map);
+    }
+  }, [nearestShelters, myLat, myLng]);
 
   const membersWithCoords = useMemo(
     () => members.filter(m => m.latitude || m.longitude || m.user_id === currentUserId).length,

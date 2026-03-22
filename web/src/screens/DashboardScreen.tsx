@@ -136,6 +136,7 @@ export function DashboardScreen() {
   const [locationPings, setLocationPings] = useState<LocationPing[]>([]);
   const [nearestShelters, setNearestShelters] = useState<PublicShelter[]>([]);
   const shelterFetchedForRef = useRef<[number, number] | null>(null);
+  const shelterFetchedAtRef = useRef<number>(0);
 
   // Activate live location broadcasting when heading to shelter
   useLocationBroadcast(currentStatus, geoPos);
@@ -220,8 +221,12 @@ export function DashboardScreen() {
   useEffect(() => {
     if (!geoPos) return;
     const prev = shelterFetchedForRef.current;
-    if (prev && haversineKm(geoPos.lat, geoPos.lng, prev[0], prev[1]) < 0.5) return;
+    const now = Date.now();
+    // Skip if: within 500m of last fetch AND fetched less than 30s ago
+    if (prev && haversineKm(geoPos.lat, geoPos.lng, prev[0], prev[1]) < 0.5
+        && now - shelterFetchedAtRef.current < 30_000) return;
     shelterFetchedForRef.current = [geoPos.lat, geoPos.lng];
+    shelterFetchedAtRef.current = now;
     api.getNearestShelters(geoPos.lat, geoPos.lng, 5)
       .then(setNearestShelters)
       .catch(() => { shelterFetchedForRef.current = null; }); // reset on error so it retries
@@ -317,7 +322,13 @@ export function DashboardScreen() {
         if (me?.current_status) setCurrentStatus(me.current_status);
       }
     } catch (err: unknown) {
-      toast.error(err instanceof Error ? err.message : '\u05E9\u05D2\u05D9\u05D0\u05D4 \u05D1\u05D8\u05E2\u05D9\u05E0\u05EA \u05D4\u05E0\u05EA\u05D5\u05E0\u05D9\u05DD');
+      // If family no longer exists (stale localStorage), clear it so we stop retrying
+      const status = (err as { response?: { status?: number } })?.response?.status;
+      if (status === 404) {
+        setFamilyId(null);
+        return;
+      }
+      toast.error(err instanceof Error ? err.message : 'שגיאה בטעינת הנתונים');
     } finally { setLoading(false); }
   };
 

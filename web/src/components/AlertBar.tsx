@@ -2,6 +2,7 @@ import { useEffect, useState, useRef, useCallback } from 'react';
 import { api } from '../services/api';
 import type { Alert } from '../services/api';
 import { supabase } from '../lib/supabase';
+import { AlertTimer } from './AlertTimer';
 
 const STYLE_ID = 'sp-alertbar-css';
 function injectStyles() {
@@ -161,6 +162,9 @@ export function AlertBar({ userCity }: AlertBarProps) {
           {alerts.length}
         </span>
       </div>
+
+      {/* Compact elapsed timer — always anchored between badge and ticker */}
+      <AlertTimer compact startedAt={alerts[0]?.timestamp ?? null} />
 
       {/* Scrolling ticker (LTR for consistent animation direction) */}
       <div style={{ flex: 1, overflow: 'hidden', direction: 'ltr' }}>

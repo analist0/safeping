@@ -1,70 +1,17 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState } from 'react';
 import { api } from '../services/api';
-import type { Alert } from '../services/api';
+import { useNormalizedAlerts } from '../hooks/useNormalizedAlerts';
+import type { NormalizedAlert } from '../hooks/useNormalizedAlerts';
+import { AlertTimer } from '../components/AlertTimer';
 import { AnimatedBackground, ShieldLogo, LiveDot, toast, SkeletonCard, EmptyState } from '../components';
 import { Link } from 'react-router-dom';
 
-// Shelter countdown: 10 minutes per alert
-function CountdownTimer({ alertTime }: { alertTime: string }) {
-  const SHELTER_SECS = 600;
-  const [secsLeft, setSecsLeft] = useState(() => {
-    const elapsed = Math.floor((Date.now() - new Date(alertTime).getTime()) / 1000);
-    return Math.max(0, SHELTER_SECS - elapsed);
-  });
-
-  useEffect(() => {
-    if (secsLeft <= 0) return;
-    const t = setInterval(() => setSecsLeft(s => Math.max(0, s - 1)), 1000);
-    return () => clearInterval(t);
-  }, [secsLeft]);
-
-  const mins = Math.floor(secsLeft / 60);
-  const secs = secsLeft % 60;
-  const pct = (secsLeft / SHELTER_SECS) * 100;
-  const expired = secsLeft === 0;
-  const color = expired ? 'var(--success)' : secsLeft < 120 ? 'var(--danger)' : 'var(--warning)';
+function AlertCard({ alert, userCity }: { alert: NormalizedAlert; userCity: string | null }) {
+  const cityLower = alert.city.toLowerCase();
+  const isMyArea = userCity ? (cityLower.includes(userCity.toLowerCase()) || userCity.toLowerCase().includes(cityLower)) : false;
 
   return (
-    <div style={{ textAlign: 'center' }}>
-      <div style={{ position: 'relative', width: 64, height: 64, margin: '0 auto 4px' }}>
-        <svg width="64" height="64" style={{ transform: 'rotate(-90deg)' }}>
-          <circle cx="32" cy="32" r="28" fill="none" stroke="var(--surface-2)" strokeWidth="4"/>
-          <circle cx="32" cy="32" r="28" fill="none" stroke={color}
-            strokeWidth="4" strokeLinecap="round"
-            strokeDasharray={`${2 * Math.PI * 28}`}
-            strokeDashoffset={`${2 * Math.PI * 28 * (1 - pct / 100)}`}
-            style={{ transition: 'stroke-dashoffset 1s linear, stroke 0.3s' }}
-          />
-        </svg>
-        <div style={{
-          position: 'absolute', inset: 0, display: 'flex',
-          alignItems: 'center', justifyContent: 'center',
-          fontSize: 12, fontWeight: 700, color,
-        }}>
-          {expired ? '\u2713' : `${mins}:${String(secs).padStart(2, '0')}`}
-        </div>
-      </div>
-      <div style={{ fontSize: 10, color: 'var(--text-3)' }}>
-        {expired ? '\u05E0\u05D9\u05EA\u05DF \u05DC\u05E6\u05D0\u05EA' : '\u05D6\u05DE\u05DF \u05D1\u05DE\u05E7\u05DC\u05D8'}
-      </div>
-    </div>
-  );
-}
-
-function AlertCard({ alert, userCity }: { alert: Alert; userCity: string | null }) {
-  const cities = alert.location ? alert.location.split(',').map(s => s.trim()) : [];
-  const isMyArea = userCity ? cities.some(c => c.includes(userCity) || userCity.includes(c)) : false;
-  const cardRef = useRef<HTMLDivElement>(null);
-
-  // Auto-scroll to user's area match
-  useEffect(() => {
-    if (isMyArea && cardRef.current) {
-      cardRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }
-  }, [isMyArea]);
-
-  return (
-    <div ref={cardRef} style={{
+    <div style={{
       background: isMyArea ? 'var(--danger-dim)' : 'var(--surface)',
       border: `1px solid ${isMyArea ? 'var(--danger-border)' : 'var(--border)'}`,
       borderRadius: 12, padding: '14px 16px', marginBottom: 10,
@@ -77,89 +24,62 @@ function AlertCard({ alert, userCity }: { alert: Alert; userCity: string | null 
           position: 'absolute', top: 8, left: 12,
           background: 'var(--danger)', color: '#fff', fontSize: 10, fontWeight: 700,
           padding: '1px 8px', borderRadius: 12,
-        }}>{'\u26A0 \u05D4\u05D0\u05D6\u05D5\u05E8 \u05E9\u05DC\u05DA'}</div>
+        }}>⚠ האזור שלך</div>
       )}
 
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
         <div style={{ flex: 1 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
-            <span style={{ fontSize: 20 }}>{'\uD83D\uDEA8'}</span>
+            <span style={{ fontSize: 20 }}>🚨</span>
             <div>
               <h3 style={{ color: 'var(--text-1)', fontSize: 15, fontWeight: 700, margin: 0 }}>
-                {alert.title || '\u05D9\u05E8\u05D9 \u05E8\u05E7\u05D8\u05D5\u05EA \u05D5\u05D8\u05D9\u05DC\u05D9\u05DD'}
+                {alert.title || 'ירי רקטות וטילים'}
               </h3>
               <p style={{ color: 'var(--text-2)', fontSize: 12, margin: '2px 0 0' }}>
-                {alert.description || '\u05D4\u05D9\u05DB\u05E0\u05E1\u05D5 \u05DC\u05DE\u05E8\u05D7\u05D1 \u05D4\u05DE\u05D5\u05D2\u05DF'}
+                היכנסו למרחב המוגן
               </p>
             </div>
           </div>
 
-          <div style={{ display: 'flex', flexWrap: 'wrap' as const, gap: 4, marginBottom: 8 }}>
-            {cities.map(city => (
-              <span key={city} style={{
-                background: (userCity && (city === userCity || city.includes(userCity)))
-                  ? 'var(--danger-dim)' : 'var(--surface-2)',
-                border: `1px solid ${(userCity && (city === userCity || city.includes(userCity))) ? 'var(--danger-border)' : 'var(--border-2)'}`,
-                borderRadius: 6, padding: '1px 8px',
-                fontSize: 12, color: 'var(--text-1)',
-              }}>{city}</span>
-            ))}
-          </div>
+          <span style={{
+            display: 'inline-block',
+            background: isMyArea ? 'var(--danger-dim)' : 'var(--surface-2)',
+            border: `1px solid ${isMyArea ? 'var(--danger-border)' : 'var(--border-2)'}`,
+            borderRadius: 6, padding: '2px 10px',
+            fontSize: 13, fontWeight: 600, color: 'var(--text-1)',
+            marginBottom: 8,
+          }}>📍 {alert.city}</span>
 
           <div style={{ fontSize: 11, color: 'var(--text-3)' }}>
-            {new Date(alert.timestamp).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+            {new Date(alert.started_at).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+            {(alert.source === 'realtime' || alert.source === 'broadcast') && (
+              <span style={{ marginRight: 6, color: 'var(--success)', fontWeight: 600 }}>· זמן אמת</span>
+            )}
           </div>
         </div>
 
-        <CountdownTimer alertTime={alert.timestamp} />
+        <AlertTimer startedAt={alert.active ? alert.started_at : null} compact />
       </div>
     </div>
   );
 }
 
 export function AlertsScreen() {
-  const [alerts, setAlerts] = useState<Alert[]>([]);
+  const { alerts, latestActive, loading, lastUpdated } = useNormalizedAlerts();
   const [userCity, setUserCity] = useState<string | null>(null);
   const [locationLoading, setLocationLoading] = useState(false);
-  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
-  const [isLive, setIsLive] = useState(false);
-  const [initialLoading, setInitialLoading] = useState(true);
-  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
-
-  const fetchAlerts = useCallback(async () => {
-    try {
-      const data = await api.getAlerts(false);
-      const sorted = [...data.alerts].sort((a, b) => {
-        if (a.active !== b.active) return a.active ? -1 : 1;
-        return new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime();
-      });
-      setAlerts(sorted);
-      setLastUpdated(new Date());
-    } catch (err) {
-      toast.error('\u05E9\u05D2\u05D9\u05D0\u05D4 \u05D1\u05D8\u05E2\u05D9\u05E0\u05EA \u05D4\u05EA\u05E8\u05D0\u05D5\u05EA');
-    } finally {
-      setInitialLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    fetchAlerts();
-    intervalRef.current = setInterval(fetchAlerts, 5000);
-    setIsLive(true);
-    return () => { if (intervalRef.current) clearInterval(intervalRef.current); };
-  }, [fetchAlerts]);
 
   const handleDetectLocation = () => {
-    if (!navigator.geolocation) { toast.error('\u05D4\u05D3\u05E4\u05D3\u05E4\u05DF \u05DC\u05D0 \u05EA\u05D5\u05DE\u05DA \u05D1\u05D6\u05D9\u05D4\u05D5\u05D9 \u05DE\u05D9\u05E7\u05D5\u05DD'); return; }
+    if (!navigator.geolocation) { toast.error('הדפדפן לא תומך בזיהוי מיקום'); return; }
     setLocationLoading(true);
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
         const city = await api.reverseGeocode(pos.coords.latitude, pos.coords.longitude);
         setUserCity(city); setLocationLoading(false);
-        if (city) { toast.success(`\u05DE\u05D9\u05E7\u05D5\u05DD \u05D6\u05D5\u05D4\u05D4: ${city}`); }
-        else { toast.warning('\u05DC\u05D0 \u05E0\u05D9\u05EA\u05DF \u05DC\u05D6\u05D4\u05D5\u05EA \u05D0\u05EA \u05D4\u05E2\u05D9\u05E8'); }
+        if (city) toast.success(`מיקום זוהה: ${city}`);
+        else toast.warning('לא ניתן לזהות את העיר');
       },
-      () => { toast.error('\u05D0\u05E0\u05D0 \u05D0\u05E4\u05E9\u05E8 \u05D2\u05D9\u05E9\u05D4 \u05DC\u05DE\u05D9\u05E7\u05D5\u05DD'); setLocationLoading(false); },
+      () => { toast.error('אנא אפשר גישה למיקום'); setLocationLoading(false); },
       { timeout: 10000 }
     );
   };
@@ -183,12 +103,12 @@ export function AlertsScreen() {
             <ShieldLogo size={24} />
             <div>
               <h1 style={{ color: 'var(--text-1)', fontSize: 16, fontWeight: 700, margin: 0 }}>
-                {'\u05D4\u05EA\u05E8\u05D0\u05D5\u05EA \u05E4\u05D9\u05E7\u05D5\u05D3 \u05D4\u05E2\u05D5\u05E8\u05E3'}
+                התראות פיקוד העורף
               </h1>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 2 }}>
-                <LiveDot color={isLive ? 'var(--success)' : 'var(--text-3)'} />
+                <LiveDot color="var(--success)" />
                 <span style={{ fontSize: 11, color: 'var(--text-2)' }}>
-                  {isLive ? '\u05E9\u05D9\u05D3\u05D5\u05E8 \u05D7\u05D9' : '\u05DE\u05EA\u05E0\u05EA\u05E7...'} {lastUpdated && `\u00B7 ${lastUpdated.toLocaleTimeString('he-IL')}`}
+                  שידור חי {lastUpdated && `· ${lastUpdated.toLocaleTimeString('he-IL')}`}
                 </span>
               </div>
             </div>
@@ -199,7 +119,7 @@ export function AlertsScreen() {
               background: 'var(--brand-dim)', border: '1px solid var(--brand-border)',
               borderRadius: 8, padding: '5px 12px', color: 'var(--brand)',
               fontSize: 12, fontWeight: 600, fontFamily: 'Heebo, sans-serif', textDecoration: 'none',
-            }}>{'\u05DC\u05D5\u05D7 \u05D1\u05E7\u05E8\u05D4'}</Link>
+            }}>לוח בקרה</Link>
 
             <button onClick={handleDetectLocation} disabled={locationLoading} style={{
               background: userCity ? 'var(--success-dim)' : 'var(--brand-dim)',
@@ -209,14 +129,14 @@ export function AlertsScreen() {
               fontSize: 12, fontWeight: 600, fontFamily: 'Heebo, sans-serif',
               display: 'flex', alignItems: 'center', gap: 6,
             }}>
-              {locationLoading ? '...' : userCity ? `\uD83D\uDCCD ${userCity}` : '\uD83D\uDCCD \u05D6\u05D4\u05D4 \u05DE\u05D9\u05E7\u05D5\u05DD'}
+              {locationLoading ? '...' : userCity ? `📍 ${userCity}` : '📍 זהה מיקום'}
             </button>
           </div>
         </div>
 
         {/* Loading state */}
-        {initialLoading ? (
-          <div style={{ display:'flex', flexDirection:'column', gap:10 }}>
+        {loading ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             <SkeletonCard />
             <SkeletonCard />
             <SkeletonCard />
@@ -233,21 +153,29 @@ export function AlertsScreen() {
                 }}>
                   <LiveDot color="var(--danger)" />
                   <span style={{ color: 'var(--danger)', fontWeight: 700, fontSize: 14 }}>
-                    {activeAlerts.length} {'\u05D4\u05EA\u05E8\u05D0'}{activeAlerts.length > 1 ? '\u05D5\u05EA' : '\u05D4'} {'\u05E4\u05E2\u05D9\u05DC'}{activeAlerts.length > 1 ? '\u05D5\u05EA' : '\u05D4'}
+                    {activeAlerts.length} התר{activeAlerts.length > 1 ? 'אות' : 'אה'} פעיל{activeAlerts.length > 1 ? 'ות' : 'ה'}
                   </span>
                   <span style={{ color: 'var(--text-2)', fontSize: 12, marginRight: 'auto' }}>
-                    {'\u05D4\u05D9\u05E9\u05D0\u05E8\u05D5 \u05D1\u05DE\u05E8\u05D7\u05D1 \u05D4\u05DE\u05D5\u05D2\u05DF'}
+                    הישארו במרחב המוגן
                   </span>
                 </div>
+
+                {/* Full alert timer for most urgent alert */}
+                {latestActive && (
+                  <div style={{ marginBottom: 16 }}>
+                    <AlertTimer startedAt={latestActive.started_at} />
+                  </div>
+                )}
+
                 {activeAlerts.map(alert => (
                   <AlertCard key={alert.id} alert={alert} userCity={userCity} />
                 ))}
               </div>
             ) : (
               <EmptyState
-                icon={'\uD83D\uDEE1\uFE0F'}
-                title={'\u05D0\u05D9\u05DF \u05D4\u05EA\u05E8\u05D0\u05D5\u05EA \u2014 \u05D4\u05DE\u05E6\u05D1 \u05E8\u05D2\u05D5\u05E2'}
-                subtitle={'\u05DE\u05EA\u05E2\u05D3\u05DB\u05DF \u05DB\u05DC 5 \u05E9\u05E0\u05D9\u05D5\u05EA. \u05EA\u05D9\u05E9\u05D0\u05E8\u05D5 \u05D1\u05D1\u05D8\u05D7\u05D4.'}
+                icon="🛡️"
+                title="אין התראות — המצב רגוע"
+                subtitle="מתעדכן בזמן אמת. תישארו בבטחה."
               />
             )}
 
@@ -255,7 +183,7 @@ export function AlertsScreen() {
             {historyAlerts.length > 0 && (
               <div>
                 <h3 style={{ color: 'var(--text-2)', fontSize: 11, fontWeight: 700, marginBottom: 8, marginTop: 16, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                  {'\u05D4\u05D9\u05E1\u05D8\u05D5\u05E8\u05D9\u05D9\u05EA \u05D4\u05EA\u05E8\u05D0\u05D5\u05EA'}
+                  היסטוריית התראות
                 </h3>
                 {historyAlerts.slice(0, 10).map(alert => (
                   <div key={alert.id} style={{
@@ -264,14 +192,11 @@ export function AlertsScreen() {
                     opacity: 0.6, display: 'flex', justifyContent: 'space-between', alignItems: 'center',
                   }}>
                     <div>
-                      <span style={{ color: 'var(--text-1)', fontSize: 13 }}>{alert.title || '\u05D4\u05EA\u05E8\u05D0\u05D4'}</span>
-                      <span style={{ color: 'var(--text-3)', fontSize: 11, marginRight: 8 }}>
-                        {alert.location?.split(',').slice(0, 3).join(', ')}
-                        {(alert.location?.split(',').length ?? 0) > 3 ? '...' : ''}
-                      </span>
+                      <span style={{ color: 'var(--text-1)', fontSize: 13 }}>{alert.title || 'התראה'}</span>
+                      <span style={{ color: 'var(--text-3)', fontSize: 11, marginRight: 8 }}>📍 {alert.city}</span>
                     </div>
                     <span style={{ color: 'var(--text-3)', fontSize: 11 }}>
-                      {new Date(alert.timestamp).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' })}
+                      {new Date(alert.started_at).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' })}
                     </span>
                   </div>
                 ))}

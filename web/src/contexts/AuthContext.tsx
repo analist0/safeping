@@ -13,7 +13,7 @@ interface AuthContextType {
   login: (phone: string) => Promise<void>;
   register: (name: string, phone: string) => Promise<void>;
   logout: () => void;
-  setFamilyId: (id: number) => void;
+  setFamilyId: (id: number | null) => void;
   setAvatarUrl: (url: string | null) => void;
 }
 
@@ -99,8 +99,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setAvatarUrlState(null);
   };
 
-  const setFamilyId = (id: number) => {
-    localStorage.setItem('safeping_family_id', String(id));
+  const setFamilyId = (id: number | null) => {
+    if (id === null) {
+      localStorage.removeItem('safeping_family_id');
+    } else {
+      localStorage.setItem('safeping_family_id', String(id));
+    }
     setFamilyIdState(id);
   };
 

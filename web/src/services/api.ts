@@ -66,6 +66,8 @@ export interface PublicShelter {
   accessible?: boolean | null;
   status?: 'active' | 'stale' | 'closed' | 'unknown';
   confidence_score?: number;
+  /** Distance in km — present when returned by the nearest_shelters RPC */
+  distance_km?: number;
 }
 
 export interface Alert {
